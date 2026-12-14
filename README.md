@@ -10,9 +10,8 @@ Everything runs in the browser against GitHub's public API. No backend, no datab
 
 Stats are built from GitHub's public REST API, called straight from your browser:
 
-- The total is exact. Weekday, streak and language stats come from up to 1,000 commits per month.
-- Only public commits on default branches are counted. Days are in UTC.
-- Anonymous requests are limited by GitHub (the commit search allows 10 requests a minute), so a full year can take a minute or two. An optional personal access token, with no scopes, raises the limits. It is kept in memory and only sent to `api.github.com`.
+- **Without a token** it uses the public commit search API: only public commits on default branches are counted, and requests are rate limited (10 a minute), so a busy year can take a minute or two. Totals are exact; weekday, streak and language stats use up to 1,000 commits per month.
+- **With a token** (a classic token with only the `read:user` scope) it uses one GraphQL request, which is fast and can include private contributions if you enabled "Include private contributions on my profile". Streak and busiest day then come from GitHub's contribution calendar. The token stays in memory and is only sent to `api.github.com`.
 
 ## Tech stack
 

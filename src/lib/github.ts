@@ -1,10 +1,15 @@
-import { computeActivity, computeLanguages } from "./stats";
+import {
+  computeActivity,
+  computeActivityFromCounts,
+  computeLanguages,
+} from "./stats";
 import type { WrappedStats } from "./types";
 
 const API_ROOT = "https://api.github.com";
 /** GitHub's search API returns at most 1,000 results (10 pages of 100). */
 const MAX_PAGES = 10;
 const PER_PAGE = 100;
+const MAX_RESULTS = MAX_PAGES * PER_PAGE;
 /** Repositories whose primary language is looked up, most active first. */
 const MAX_LANGUAGE_REPOS = 8;
 /** Search API limits: 10 req/min anonymously, 30 req/min with a token. */
@@ -34,18 +39,19 @@ export interface Progress {
 
 export interface FetchOptions {
   year: number;
-  /** Optional personal access token; raises rate limits. Never persisted. */
+  /**
+   * Optional personal access token. With one, stats come from GraphQL in a
+   * single request and can include private contributions. Never persisted.
+   */
   token?: string;
   signal?: AbortSignal;
   onProgress?: (progress: Progress) => void;
 }
 
-interface SearchCommitsResponse {
-  total_count: number;
-  items: {
-    commit: { author: { date: string } | null };
-    repository: { full_name: string };
-  }[];
+type RequestOptions = Pick<FetchOptions, "token" | "signal">;
+
+function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -66,20 +72,23 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 async function request<T>(
   path: string,
-  { token, signal }: Pick<FetchOptions, "token" | "signal">,
+  { token, signal }: RequestOptions,
+  body?: unknown,
 ): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_ROOT}${path}`, {
       signal,
+      method: body ? "POST" : "GET",
       headers: {
         Accept: "application/vnd.github+json",
+        ...(body ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
+      body: body ? JSON.stringify(body) : undefined,
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError")
-      throw error;
+    if (isAbort(error)) throw error;
     throw new GitHubError(
       "Could not reach GitHub. Check your connection and try again.",
       "network",
@@ -92,7 +101,10 @@ async function request<T>(
     throw new GitHubError("That GitHub user was not found.", "not-found");
   }
   if (res.status === 401) {
-    throw new GitHubError("GitHub rejected the access token.", "unknown");
+    throw new GitHubError(
+      "GitHub rejected the access token. Check that it is valid and not expired.",
+      "unknown",
+    );
   }
   if (res.status === 403 || res.status === 429) {
     const retryAfter = Number(res.headers.get("retry-after"));
@@ -111,6 +123,127 @@ async function request<T>(
   throw new GitHubError(`GitHub returned an error (${res.status}).`, "unknown");
 }
 
+// ---------------------------------------------------------------------------
+// Authenticated path: GraphQL contributionsCollection (one request)
+// ---------------------------------------------------------------------------
+
+const CONTRIBUTIONS_QUERY = `
+query ($login: String!, $from: DateTime!, $to: DateTime!) {
+  user(login: $login) {
+    login
+    contributionsCollection(from: $from, to: $to) {
+      totalCommitContributions
+      contributionCalendar {
+        weeks { contributionDays { date contributionCount } }
+      }
+      commitContributionsByRepository(maxRepositories: 100) {
+        repository { nameWithOwner primaryLanguage { name } }
+        contributions { totalCount }
+      }
+    }
+  }
+}`;
+
+interface ContributionsResponse {
+  data?: {
+    user: {
+      login: string;
+      contributionsCollection: {
+        totalCommitContributions: number;
+        contributionCalendar: {
+          weeks: {
+            contributionDays: { date: string; contributionCount: number }[];
+          }[];
+        };
+        commitContributionsByRepository: {
+          repository: {
+            nameWithOwner: string;
+            primaryLanguage: { name: string } | null;
+          };
+          contributions: { totalCount: number };
+        }[];
+      };
+    } | null;
+  };
+  errors?: { type?: string; message: string }[];
+}
+
+/**
+ * Fetches stats through GraphQL. Needs a token, but is a single fast request
+ * and reflects private contributions when the user has enabled "Include
+ * private contributions on my profile" in their GitHub settings.
+ *
+ * Weekday and streak stats use GitHub's contribution calendar, so they count
+ * all contribution types (commits, pull requests, issues, reviews).
+ */
+async function fetchViaGraphQL(
+  username: string,
+  { year, token, signal, onProgress }: FetchOptions,
+): Promise<WrappedStats> {
+  onProgress?.({ message: "Fetching your contributions…", fraction: 0.3 });
+  const response = await request<ContributionsResponse>(
+    "/graphql",
+    { token, signal },
+    {
+      query: CONTRIBUTIONS_QUERY,
+      variables: {
+        login: username,
+        from: `${year}-01-01T00:00:00Z`,
+        to: `${year}-12-31T23:59:59Z`,
+      },
+    },
+  );
+
+  const user = response.data?.user;
+  if (!user) {
+    const notFound = response.errors?.some((e) => e.type === "NOT_FOUND");
+    throw new GitHubError(
+      notFound || !response.errors
+        ? "That GitHub user was not found."
+        : "GitHub could not return this user's contributions.",
+      notFound || !response.errors ? "not-found" : "unknown",
+    );
+  }
+
+  const collection = user.contributionsCollection;
+  const perDay = new Map<string, number>();
+  for (const week of collection.contributionCalendar.weeks) {
+    for (const day of week.contributionDays) {
+      perDay.set(day.date, day.contributionCount);
+    }
+  }
+
+  const commitsByRepo = new Map<string, number>();
+  const languageByRepo = new Map<string, string | null>();
+  for (const entry of collection.commitContributionsByRepository) {
+    const repo = entry.repository.nameWithOwner;
+    commitsByRepo.set(repo, entry.contributions.totalCount);
+    languageByRepo.set(repo, entry.repository.primaryLanguage?.name ?? null);
+  }
+
+  onProgress?.({ message: "Done", fraction: 1 });
+  return {
+    username: user.login,
+    year,
+    totalCommits: collection.totalCommitContributions,
+    topLanguages: computeLanguages(commitsByRepo, languageByRepo),
+    approximate: false,
+    ...computeActivityFromCounts(perDay),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Anonymous path: commit search API (public commits only, rate limited)
+// ---------------------------------------------------------------------------
+
+interface SearchCommitsResponse {
+  total_count: number;
+  items: {
+    commit: { author: { date: string } | null };
+    repository: { full_name: string };
+  }[];
+}
+
 function monthRange(year: number, month: number): string {
   const mm = String(month).padStart(2, "0");
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -118,14 +251,14 @@ function monthRange(year: number, month: number): string {
 }
 
 /**
- * Builds the wrapped stats for a user from public data.
+ * Fetches stats from public data only. Commit search covers public
+ * repositories and default branches, so private work is not included.
  *
- * Commit data comes from the commit search API, which only covers public
- * repositories and commits on their default branches. Totals are exact; the
- * weekday, streak and language stats are computed from up to 1,000 commits per
- * month, and `approximate` flags when that cap was hit.
+ * It first queries the whole year. Unless that holds more than 1,000 commits
+ * (the search API's cap) it pages through the results directly, which is a
+ * handful of requests. Otherwise it falls back to one query per month.
  */
-export async function fetchWrappedStats(
+async function fetchViaSearch(
   username: string,
   { year, token, signal, onProgress }: FetchOptions,
 ): Promise<WrappedStats> {
@@ -151,10 +284,18 @@ export async function fetchWrappedStats(
   let approximate = false;
   let lastSearchAt = 0;
 
-  /** One paced search request; waits out a short rate limit once. */
+  /** One paced search request; waits out a short rate limit twice at most. */
   async function search(
-    query: URLSearchParams,
+    range: string,
+    page: number,
   ): Promise<SearchCommitsResponse> {
+    const query = new URLSearchParams({
+      q: `author:${user.login} author-date:${range}`,
+      sort: "author-date",
+      order: "asc",
+      per_page: String(PER_PAGE),
+      page: String(page),
+    });
     for (let attempt = 0; ; attempt++) {
       await sleep(Math.max(0, lastSearchAt + interval - Date.now()), signal);
       lastSearchAt = Date.now();
@@ -182,42 +323,57 @@ export async function fetchWrappedStats(
     }
   }
 
-  for (let month = 1; month <= lastMonth; month++) {
-    const label = new Date(Date.UTC(year, month - 1, 1)).toLocaleString(
-      "en-US",
-      {
-        month: "long",
-        timeZone: "UTC",
-      },
-    );
-    report(`Counting commits: ${label}`, (month - 1) / lastMonth);
-
-    const query = (page: number) =>
-      new URLSearchParams({
-        q: `author:${user.login} author-date:${monthRange(year, month)}`,
-        sort: "author-date",
-        order: "asc",
-        per_page: String(PER_PAGE),
-        page: String(page),
-      });
-
-    const first = await search(query(1));
-    totalCommits += first.total_count;
-    const pages = Math.min(MAX_PAGES, Math.ceil(first.total_count / PER_PAGE));
-    if (first.total_count > MAX_PAGES * PER_PAGE) approximate = true;
-
-    const batches = [first];
-    for (let page = 2; page <= pages; page++) {
-      batches.push(await search(query(page)));
+  function collect(batch: SearchCommitsResponse) {
+    for (const item of batch.items) {
+      const date = item.commit.author?.date;
+      if (!date) continue;
+      dates.push(date.slice(0, 10));
+      const repo = item.repository.full_name;
+      commitsByRepo.set(repo, (commitsByRepo.get(repo) ?? 0) + 1);
     }
-    for (const batch of batches) {
-      for (const item of batch.items) {
-        const date = item.commit.author?.date;
-        if (!date) continue;
-        dates.push(date.slice(0, 10));
-        const repo = item.repository.full_name;
-        commitsByRepo.set(repo, (commitsByRepo.get(repo) ?? 0) + 1);
-      }
+  }
+
+  /** Reads every page of one range; `first` is its already-fetched page 1. */
+  async function readRange(
+    range: string,
+    first: SearchCommitsResponse,
+    fractionFor: (page: number, pages: number) => number,
+    label: string,
+  ) {
+    collect(first);
+    const pages = Math.min(MAX_PAGES, Math.ceil(first.total_count / PER_PAGE));
+    for (let page = 2; page <= pages; page++) {
+      report(`${label} (page ${page} of ${pages})`, fractionFor(page, pages));
+      collect(await search(range, page));
+    }
+  }
+
+  const yearRange = `${year}-01-01..${year}-12-31`;
+  report("Counting commits…", 0.05);
+  const yearFirst = await search(yearRange, 1);
+
+  if (yearFirst.total_count <= MAX_RESULTS) {
+    totalCommits = yearFirst.total_count;
+    await readRange(
+      yearRange,
+      yearFirst,
+      (page, pages) => 0.1 + 0.8 * (page / pages),
+      "Reading commits",
+    );
+  } else {
+    // Too many commits for one query: go month by month.
+    for (let month = 1; month <= lastMonth; month++) {
+      const label = new Date(Date.UTC(year, month - 1, 1)).toLocaleString(
+        "en-US",
+        { month: "long", timeZone: "UTC" },
+      );
+      const fractionFor = () => (month - 1) / lastMonth;
+      report(`Counting commits: ${label}`, fractionFor());
+      const range = monthRange(year, month);
+      const first = await search(range, 1);
+      totalCommits += first.total_count;
+      if (first.total_count > MAX_RESULTS) approximate = true;
+      await readRange(range, first, fractionFor, `Counting commits: ${label}`);
     }
   }
 
@@ -237,16 +393,15 @@ export async function fetchWrappedStats(
         );
         languageByRepo.set(repo, info.language);
       } catch (error) {
-        if (error instanceof DOMException) throw error;
+        if (isAbort(error)) throw error;
         // A failed lookup only drops that repository from the language mix.
       }
     }),
   );
 
   const topCommits = new Map(
-    topRepos.map((r) => [r, commitsByRepo.get(r) ?? 0]),
+    topRepos.map((repo) => [repo, commitsByRepo.get(repo) ?? 0]),
   );
-  const activity = computeActivity(dates);
 
   report("Done", 1);
   return {
@@ -255,6 +410,22 @@ export async function fetchWrappedStats(
     totalCommits,
     topLanguages: computeLanguages(topCommits, languageByRepo),
     approximate,
-    ...activity,
+    ...computeActivity(dates),
   };
+}
+
+/**
+ * Builds the wrapped stats for a user, straight from GitHub's API.
+ *
+ * With a token it uses GraphQL (fast, can include private contributions).
+ * Without one it falls back to the public commit search API, which is slower
+ * and covers public commits only.
+ */
+export function fetchWrappedStats(
+  username: string,
+  options: FetchOptions,
+): Promise<WrappedStats> {
+  return options.token
+    ? fetchViaGraphQL(username, options)
+    : fetchViaSearch(username, options);
 }

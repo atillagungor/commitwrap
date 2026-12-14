@@ -102,14 +102,28 @@ export function WrappedApp() {
           </button>
         </div>
 
-        <details className="text-xs text-zinc-500">
+        <details className="text-xs text-zinc-500" open>
           <summary className="cursor-pointer select-none">
-            Rate limited or slow? Add a GitHub token
+            Faster and more complete with a GitHub token
           </summary>
           <p className="mt-2">
-            Optional. A token with no scopes raises GitHub&apos;s rate limits.
-            It stays in this page&apos;s memory and is only sent to
-            api.github.com.
+            Without a token only public commits are counted, and a year can take
+            a minute or two. With a token, stats load in one request and can
+            include your private work (if &ldquo;Include private contributions
+            on my profile&rdquo; is on in your GitHub settings).{" "}
+            <a
+              href="https://github.com/settings/tokens/new?scopes=read:user&description=commitwrap"
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              Create a token
+            </a>{" "}
+            with only the <code>read:user</code> scope and a short expiry.
+          </p>
+          <p className="mt-1">
+            It stays in this page&apos;s memory, is only sent to api.github.com,
+            and is gone when you close the tab.
           </p>
           <input
             type="password"
@@ -156,7 +170,9 @@ export function WrappedApp() {
         )}
         {!isSample && (
           <p className="max-w-xs text-center text-xs text-zinc-500">
-            Counts public commits on default branches. Days are in UTC.
+            {token.trim()
+              ? "Streak and busiest day use your GitHub contribution calendar."
+              : "Counts public commits on default branches only. Days are in UTC."}
           </p>
         )}
       </div>
