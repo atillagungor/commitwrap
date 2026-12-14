@@ -1,0 +1,165 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { fetchWrappedStats, GitHubError, type Progress } from "@/lib/github";
+import { MOCK_STATS } from "@/lib/mock";
+import type { WrappedStats } from "@/lib/types";
+import { WrappedPreview } from "./WrappedPreview";
+
+/** GitHub usernames: alphanumerics and single hyphens, up to 39 characters. */
+const USERNAME_PATTERN = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+
+const CURRENT_YEAR = new Date().getFullYear();
+const YEARS = [CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2];
+
+export function WrappedApp() {
+  const [username, setUsername] = useState("");
+  const [year, setYear] = useState(CURRENT_YEAR);
+  const [token, setToken] = useState("");
+  const [stats, setStats] = useState<WrappedStats>(MOCK_STATS);
+  const [isSample, setIsSample] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Cancel any in-flight request when the component unmounts.
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const name = username.trim().replace(/^@/, "");
+    if (!USERNAME_PATTERN.test(name)) {
+      setError("Enter a valid GitHub username.");
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoading(true);
+    setError(null);
+    setProgress({ message: "Starting…", fraction: 0 });
+
+    try {
+      const result = await fetchWrappedStats(name, {
+        year,
+        token: token.trim() || undefined,
+        signal: controller.signal,
+        onProgress: setProgress,
+      });
+      setStats(result);
+      setIsSample(false);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setError(
+        err instanceof GitHubError
+          ? err.message
+          : "Something went wrong. Please try again.",
+      );
+    } finally {
+      if (abortRef.current === controller) setLoading(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-6">
+      <form
+        onSubmit={handleSubmit}
+        className="flex w-full max-w-md flex-col gap-3"
+      >
+        <div className="flex gap-2">
+          <input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="GitHub username"
+            aria-label="GitHub username"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            disabled={loading}
+            className="min-w-0 flex-1 rounded-full border border-zinc-300 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-fuchsia-500 disabled:opacity-60 dark:border-zinc-700"
+          />
+          <select
+            value={year}
+            onChange={(e) => setYear(Number(e.target.value))}
+            aria-label="Year"
+            disabled={loading}
+            className="rounded-full border border-zinc-300 bg-transparent px-3 py-2.5 text-sm outline-none focus:border-fuchsia-500 disabled:opacity-60 dark:border-zinc-700"
+          >
+            {YEARS.map((y) => (
+              <option key={y} value={y} className="text-black">
+                {y}
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            disabled={loading || !username.trim()}
+            className="rounded-full bg-foreground px-5 py-2.5 text-sm font-semibold text-background transition hover:opacity-80 disabled:opacity-40"
+          >
+            Wrap
+          </button>
+        </div>
+
+        <details className="text-xs text-zinc-500">
+          <summary className="cursor-pointer select-none">
+            Rate limited or slow? Add a GitHub token
+          </summary>
+          <p className="mt-2">
+            Optional. A token with no scopes raises GitHub&apos;s rate limits.
+            It stays in this page&apos;s memory and is only sent to
+            api.github.com.
+          </p>
+          <input
+            type="password"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="ghp_…"
+            aria-label="GitHub personal access token"
+            autoComplete="off"
+            disabled={loading}
+            className="mt-2 w-full rounded-full border border-zinc-300 bg-transparent px-4 py-2 text-sm outline-none focus:border-fuchsia-500 dark:border-zinc-700"
+          />
+        </details>
+
+        {loading && progress && (
+          <div role="status" className="text-center text-sm text-zinc-500">
+            <div className="h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-fuchsia-500 to-cyan-400 transition-[width] duration-500"
+                style={{ width: `${Math.max(4, progress.fraction * 100)}%` }}
+              />
+            </div>
+            <p className="mt-2">{progress.message}</p>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="text-center text-sm text-red-500">
+            {error}
+          </p>
+        )}
+      </form>
+
+      <div className="flex flex-col items-center gap-2">
+        {isSample && (
+          <span className="rounded-full bg-zinc-200 px-3 py-1 text-[11px] font-medium tracking-wide text-zinc-600 uppercase dark:bg-zinc-800 dark:text-zinc-400">
+            Sample data
+          </span>
+        )}
+        <WrappedPreview key={`${stats.username}-${stats.year}`} stats={stats} />
+        {stats.approximate && !isSample && (
+          <p className="max-w-xs text-center text-xs text-zinc-500">
+            You have a lot of commits. Total is exact; weekday, streak and
+            languages are based on a sample.
+          </p>
+        )}
+        {!isSample && (
+          <p className="max-w-xs text-center text-xs text-zinc-500">
+            Counts public commits on default branches. Days are in UTC.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

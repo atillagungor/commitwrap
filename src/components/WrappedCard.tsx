@@ -1,4 +1,5 @@
-import { forwardRef } from "react";
+import { forwardRef, type ReactNode } from "react";
+import { useCountUp, useMounted } from "@/lib/hooks";
 import { languageColor } from "@/lib/languages";
 import type { WrappedStats } from "@/lib/types";
 
@@ -10,6 +11,38 @@ export const CARD_WIDTH = 360;
 export const CARD_HEIGHT = 450;
 
 const numberFormat = new Intl.NumberFormat("en-US");
+
+interface FaceProps {
+  stats: WrappedStats;
+  /** Play entrance animations (count-up, growing bars). Off for exports. */
+  animate?: boolean;
+}
+
+/** Shared frame: fixed size, dark background and decorative glows. */
+const CardShell = forwardRef<
+  HTMLDivElement,
+  { children: ReactNode; glow?: "front" | "back" }
+>(function CardShell({ children, glow = "front" }, ref) {
+  const [a, b] =
+    glow === "front"
+      ? ["bg-fuchsia-600/40", "bg-cyan-500/30"]
+      : ["bg-cyan-500/35", "bg-fuchsia-600/30"];
+  return (
+    <div
+      ref={ref}
+      style={{ width: CARD_WIDTH, height: CARD_HEIGHT }}
+      className="relative flex flex-col overflow-hidden rounded-3xl bg-[#0b0d17] px-6 pt-5 pb-4 text-white"
+    >
+      <div
+        className={`pointer-events-none absolute -top-24 -right-20 h-64 w-64 rounded-full blur-3xl ${a}`}
+      />
+      <div
+        className={`pointer-events-none absolute -bottom-28 -left-24 h-72 w-72 rounded-full blur-3xl ${b}`}
+      />
+      {children}
+    </div>
+  );
+});
 
 function StatTile({
   label,
@@ -31,22 +64,22 @@ function StatTile({
   );
 }
 
-/**
- * The shareable card. Uses a fixed size and no external assets so that it can
- * be rasterised reliably in the browser.
- */
-export const WrappedCard = forwardRef<HTMLDivElement, { stats: WrappedStats }>(
-  function WrappedCard({ stats }, ref) {
-    return (
-      <div
-        ref={ref}
-        style={{ width: CARD_WIDTH, height: CARD_HEIGHT }}
-        className="relative flex flex-col overflow-hidden rounded-3xl bg-[#0b0d17] px-6 pt-5 pb-4 text-white"
-      >
-        {/* Decorative glow blobs */}
-        <div className="pointer-events-none absolute -top-24 -right-20 h-64 w-64 rounded-full bg-fuchsia-600/40 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-28 -left-24 h-72 w-72 rounded-full bg-cyan-500/30 blur-3xl" />
+function Footer() {
+  return (
+    <footer className="relative mt-auto pt-2 text-center text-[10px] tracking-widest text-white/40 uppercase">
+      commitwrap
+    </footer>
+  );
+}
 
+/** Front face: headline numbers and a language summary. */
+export const CardFront = forwardRef<HTMLDivElement, FaceProps>(
+  function CardFront({ stats, animate = false }, ref) {
+    const commits = useCountUp(stats.totalCommits, animate);
+    const barsVisible = useMounted(animate);
+
+    return (
+      <CardShell ref={ref}>
         <header className="relative flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-500 to-cyan-400 text-base font-bold uppercase">
             {stats.username.charAt(0)}
@@ -61,8 +94,8 @@ export const WrappedCard = forwardRef<HTMLDivElement, { stats: WrappedStats }>(
           <p className="text-xs font-medium tracking-widest text-white/50 uppercase">
             You made
           </p>
-          <p className="bg-gradient-to-r from-fuchsia-300 via-white to-cyan-300 bg-clip-text text-6xl leading-none font-extrabold tracking-tight text-transparent">
-            {numberFormat.format(stats.totalCommits)}
+          <p className="bg-gradient-to-r from-fuchsia-300 via-white to-cyan-300 bg-clip-text text-6xl leading-none font-extrabold tracking-tight text-transparent tabular-nums">
+            {numberFormat.format(commits)}
           </p>
           <p className="mt-1 text-sm text-white/70">commits in {stats.year}</p>
         </section>
@@ -71,7 +104,7 @@ export const WrappedCard = forwardRef<HTMLDivElement, { stats: WrappedStats }>(
           <StatTile
             label="Busiest day"
             value={stats.mostActiveDay}
-            hint={`${numberFormat.format(stats.mostActiveDayCommits)} commits`}
+            hint={`${Math.round(stats.mostActiveDayShare * 100)}% of commits`}
           />
           <StatTile
             label="Longest streak"
@@ -84,37 +117,92 @@ export const WrappedCard = forwardRef<HTMLDivElement, { stats: WrappedStats }>(
           <p className="text-[10px] font-medium tracking-widest text-white/50 uppercase">
             Top languages
           </p>
-          <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-white/10">
-            {stats.topLanguages.map((lang) => (
+          {stats.topLanguages.length === 0 ? (
+            <p className="mt-2 text-xs text-white/50">No language data</p>
+          ) : (
+            <>
+              <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-white/10">
+                {stats.topLanguages.map((lang) => (
+                  <div
+                    key={lang.name}
+                    className="origin-left transition-transform duration-1000 ease-out"
+                    style={{
+                      width: `${lang.share * 100}%`,
+                      backgroundColor: languageColor(lang.name),
+                      transform: barsVisible ? "scaleX(1)" : "scaleX(0)",
+                    }}
+                  />
+                ))}
+              </div>
+              <ul className="mt-3 space-y-1">
+                {stats.topLanguages.slice(0, 4).map((lang) => (
+                  <li
+                    key={lang.name}
+                    className="flex items-center gap-2 text-xs"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: languageColor(lang.name) }}
+                    />
+                    <span className="flex-1 font-medium">{lang.name}</span>
+                    <span className="text-white/60 tabular-nums">
+                      {Math.round(lang.share * 100)}%
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+
+        <Footer />
+      </CardShell>
+    );
+  },
+);
+
+/** Back face: the full language breakdown. */
+export const CardBack = forwardRef<HTMLDivElement, FaceProps>(function CardBack(
+  { stats },
+  ref,
+) {
+  return (
+    <CardShell ref={ref} glow="back">
+      <header className="relative">
+        <p className="text-xs font-medium tracking-widest text-white/50 uppercase">
+          Language breakdown
+        </p>
+        <p className="mt-1 text-2xl leading-tight font-bold">
+          How you spent {stats.year}
+        </p>
+      </header>
+
+      <ul className="relative mt-6 space-y-4">
+        {stats.topLanguages.map((lang) => (
+          <li key={lang.name}>
+            <div className="flex items-baseline justify-between text-sm">
+              <span className="font-semibold">{lang.name}</span>
+              <span className="text-white/60 tabular-nums">
+                {Math.round(lang.share * 100)}%
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10">
               <div
-                key={lang.name}
+                className="h-full rounded-full"
                 style={{
                   width: `${lang.share * 100}%`,
                   backgroundColor: languageColor(lang.name),
                 }}
               />
-            ))}
-          </div>
-          <ul className="mt-3 space-y-1">
-            {stats.topLanguages.slice(0, 4).map((lang) => (
-              <li key={lang.name} className="flex items-center gap-2 text-xs">
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: languageColor(lang.name) }}
-                />
-                <span className="flex-1 font-medium">{lang.name}</span>
-                <span className="text-white/60 tabular-nums">
-                  {Math.round(lang.share * 100)}%
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
+            </div>
+          </li>
+        ))}
+      </ul>
 
-        <footer className="relative mt-auto pt-2 text-center text-[10px] tracking-widest text-white/40 uppercase">
-          commitwrap
-        </footer>
-      </div>
-    );
-  },
-);
+      <p className="relative mt-auto text-center text-sm text-white/70">
+        See you in {stats.year + 1} 👋
+      </p>
+      <Footer />
+    </CardShell>
+  );
+});

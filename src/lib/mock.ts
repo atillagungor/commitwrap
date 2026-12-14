@@ -13,6 +13,7 @@ export const MOCK_STATS: WrappedStats = {
     { name: "Shell", share: 0.06 },
   ],
   mostActiveDay: "Tuesday",
-  mostActiveDayCommits: 312,
+  mostActiveDayShare: 0.17,
   longestStreak: 43,
+  approximate: false,
 };

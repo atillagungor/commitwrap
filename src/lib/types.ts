@@ -14,8 +14,13 @@ export interface WrappedStats {
   topLanguages: LanguageStat[];
   /** Weekday with the most commits, e.g. "Tuesday". */
   mostActiveDay: string;
-  /** Commits made on the most active day. */
-  mostActiveDayCommits: number;
+  /** Share of the user's commits made on that weekday, between 0 and 1. */
+  mostActiveDayShare: number;
   /** Longest run of consecutive days with at least one commit. */
   longestStreak: number;
+  /**
+   * True when the day and language stats come from a sample, because GitHub's
+   * search API exposes at most 1,000 commits per query.
+   */
+  approximate: boolean;
 }
