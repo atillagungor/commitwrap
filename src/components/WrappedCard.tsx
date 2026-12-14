@@ -1,5 +1,6 @@
 import { forwardRef, type ReactNode } from "react";
 import { useCountUp, useMounted } from "@/lib/hooks";
+import { SITE_LABEL } from "@/lib/site";
 import { languageColor } from "@/lib/languages";
 import type { WrappedStats } from "@/lib/types";
 
@@ -44,6 +45,25 @@ const CardShell = forwardRef<
   );
 });
 
+/** Profile picture, or the user's initial on a gradient when unavailable. */
+function Avatar({ stats }: { stats: WrappedStats }) {
+  if (stats.avatarDataUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- data URL, nothing to optimise
+      <img
+        src={stats.avatarDataUrl}
+        alt=""
+        className="h-10 w-10 rounded-full object-cover ring-2 ring-white/20"
+      />
+    );
+  }
+  return (
+    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-500 to-cyan-400 text-base font-bold uppercase">
+      {stats.username.charAt(0)}
+    </div>
+  );
+}
+
 function StatTile({
   label,
   value,
@@ -66,8 +86,11 @@ function StatTile({
 
 function Footer() {
   return (
-    <footer className="relative mt-auto pt-2 text-center text-[10px] tracking-widest text-white/40 uppercase">
-      commitwrap
+    <footer className="relative mt-auto pt-2 text-center">
+      <p className="text-[10px] tracking-widest text-white/40 uppercase">
+        commitwrap
+      </p>
+      <p className="text-[9px] text-white/30">{SITE_LABEL}</p>
     </footer>
   );
 }
@@ -81,9 +104,7 @@ export const CardFront = forwardRef<HTMLDivElement, FaceProps>(
     return (
       <CardShell ref={ref}>
         <header className="relative flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-500 to-cyan-400 text-base font-bold uppercase">
-            {stats.username.charAt(0)}
-          </div>
+          <Avatar stats={stats} />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">@{stats.username}</p>
             <p className="text-xs text-white/50">GitHub Wrapped {stats.year}</p>

@@ -2,39 +2,116 @@
 
 import { toPng } from "html-to-image";
 import { useRef, useState } from "react";
+import { shareCaption, wrappedLink } from "@/lib/site";
+import type { WrappedStats } from "@/lib/types";
 import { FlipCard } from "./FlipCard";
 import { CardBack, CardFront, CARD_HEIGHT, CARD_WIDTH } from "./WrappedCard";
-import type { WrappedStats } from "@/lib/types";
 
-/** Interactive card plus a PNG export of whichever side is showing. */
-export function WrappedPreview({ stats }: { stats: WrappedStats }) {
+const secondaryButton =
+  "rounded-full border border-zinc-300 px-4 py-2 text-xs font-semibold transition hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
+
+/** Writes text to the clipboard; returns whether it worked. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+interface WrappedPreviewProps {
+  stats: WrappedStats;
+  /** Show sharing actions. Off for the sample card. */
+  shareable?: boolean;
+}
+
+/** Interactive card with PNG export and sharing actions. */
+export function WrappedPreview({
+  stats,
+  shareable = false,
+}: WrappedPreviewProps) {
   const exportRef = useRef<HTMLDivElement>(null);
   const [flipped, setFlipped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  async function handleDownload() {
-    if (!exportRef.current) return;
+  const link = wrappedLink(stats.username, stats.year);
+  const caption = shareCaption(stats);
+  const fileName = `commitwrap-${stats.username}-${stats.year}-${flipped ? "back" : "front"}.png`;
+  const canShareFiles =
+    typeof navigator !== "undefined" &&
+    typeof navigator.canShare === "function" &&
+    navigator.canShare({
+      files: [new File([], "x.png", { type: "image/png" })],
+    });
+
+  /** Rasterises the visible face from a flat, untransformed copy. */
+  async function renderPng(): Promise<string> {
+    if (!exportRef.current) throw new Error("Card is not mounted");
+    // pixelRatio 3 turns the 360x450 design into a 1080x1350 image.
+    return toPng(exportRef.current, {
+      pixelRatio: 3,
+      width: CARD_WIDTH,
+      height: CARD_HEIGHT,
+    });
+  }
+
+  async function run(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      // The export node is a flat, untransformed copy of the visible face.
-      // pixelRatio 3 turns the 360x450 design into a 1080x1350 image.
-      const dataUrl = await toPng(exportRef.current, {
-        pixelRatio: 3,
-        width: CARD_WIDTH,
-        height: CARD_HEIGHT,
-      });
-      const link = document.createElement("a");
-      link.download = `commitwrap-${stats.username}-${stats.year}-${flipped ? "back" : "front"}.png`;
-      link.href = dataUrl;
-      link.click();
-    } catch {
-      setError("Could not generate the image. Please try again.");
+      await action();
+    } catch (err) {
+      // Dismissing the native share sheet is not an error.
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        setError("Could not generate the image. Please try again.");
+      }
     } finally {
       setBusy(false);
     }
   }
+
+  const handleDownload = () =>
+    run(async () => {
+      const link = document.createElement("a");
+      link.download = fileName;
+      link.href = await renderPng();
+      link.click();
+    });
+
+  const handleNativeShare = () =>
+    run(async () => {
+      const blob = await (await fetch(await renderPng())).blob();
+      await navigator.share({
+        files: [new File([blob], fileName, { type: "image/png" })],
+        text: `${caption} ${link}`,
+      });
+    });
+
+  async function handleCopyLink() {
+    setNotice(
+      (await copyText(link)) ? "Link copied" : "Could not copy the link",
+    );
+  }
+
+  async function handleLinkedIn() {
+    // LinkedIn's share URL cannot prefill text, so put the caption on the
+    // clipboard for the user to paste into their post.
+    const copied = await copyText(`${caption} ${link}`);
+    setNotice(
+      copied ? "Caption copied. Paste it into your LinkedIn post." : null,
+    );
+    window.open(
+      `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  }
+
+  const xUrl = `https://x.com/intent/post?text=${encodeURIComponent(caption)}&url=${encodeURIComponent(link)}`;
 
   return (
     <div className="flex flex-col items-center gap-5">
@@ -42,14 +119,58 @@ export function WrappedPreview({ stats }: { stats: WrappedStats }) {
       <p className="text-xs text-zinc-500">
         Press, hold and drag to spin the card. Tap to flip it.
       </p>
-      <button
-        type="button"
-        onClick={handleDownload}
-        disabled={busy}
-        className="rounded-full bg-foreground px-6 py-2.5 text-sm font-semibold text-background transition hover:opacity-80 disabled:opacity-50"
-      >
-        {busy ? "Generating…" : "Download PNG"}
-      </button>
+
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <button
+          type="button"
+          onClick={handleDownload}
+          disabled={busy}
+          className="rounded-full bg-foreground px-6 py-2.5 text-sm font-semibold text-background transition hover:opacity-80 disabled:opacity-50"
+        >
+          {busy ? "Working…" : "Download PNG"}
+        </button>
+        {shareable && canShareFiles && (
+          <button
+            type="button"
+            onClick={handleNativeShare}
+            disabled={busy}
+            className={secondaryButton}
+          >
+            Share image
+          </button>
+        )}
+      </div>
+
+      {shareable && (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <a
+            href={xUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={secondaryButton}
+          >
+            Share on X
+          </a>
+          <button
+            type="button"
+            onClick={handleLinkedIn}
+            className={secondaryButton}
+          >
+            Share on LinkedIn
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyLink}
+            className={secondaryButton}
+          >
+            Copy link
+          </button>
+        </div>
+      )}
+
+      <p role="status" className="min-h-4 text-xs text-zinc-500">
+        {notice}
+      </p>
       {error && <p className="text-sm text-red-500">{error}</p>}
 
       {/* Off-screen, untransformed copy used only for the PNG export. */}

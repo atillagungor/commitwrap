@@ -123,6 +123,34 @@ async function request<T>(
   throw new GitHubError(`GitHub returned an error (${res.status}).`, "unknown");
 }
 
+/**
+ * Downloads an avatar and returns it as a data URL. Best effort: any failure
+ * (network, CORS) yields `undefined` and the card falls back to an initial.
+ */
+async function loadAvatar(
+  avatarUrl: string | undefined,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  if (!avatarUrl) return undefined;
+  try {
+    const url = new URL(avatarUrl);
+    url.searchParams.set("s", "160");
+    const res = await fetch(url, { signal });
+    if (!res.ok) return undefined;
+    const blob = await res.blob();
+    return await new Promise<string | undefined>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () =>
+        resolve(typeof reader.result === "string" ? reader.result : undefined);
+      reader.onerror = () => resolve(undefined);
+      reader.readAsDataURL(blob);
+    });
+  } catch (error) {
+    if (isAbort(error)) throw error;
+    return undefined;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Authenticated path: GraphQL contributionsCollection (one request)
 // ---------------------------------------------------------------------------
@@ -131,6 +159,7 @@ const CONTRIBUTIONS_QUERY = `
 query ($login: String!, $from: DateTime!, $to: DateTime!) {
   user(login: $login) {
     login
+    avatarUrl
     contributionsCollection(from: $from, to: $to) {
       totalCommitContributions
       contributionCalendar {
@@ -148,6 +177,7 @@ interface ContributionsResponse {
   data?: {
     user: {
       login: string;
+      avatarUrl: string;
       contributionsCollection: {
         totalCommitContributions: number;
         contributionCalendar: {
@@ -221,10 +251,14 @@ async function fetchViaGraphQL(
     languageByRepo.set(repo, entry.repository.primaryLanguage?.name ?? null);
   }
 
+  onProgress?.({ message: "Loading your avatar…", fraction: 0.9 });
+  const avatarDataUrl = await loadAvatar(user.avatarUrl, signal);
+
   onProgress?.({ message: "Done", fraction: 1 });
   return {
     username: user.login,
     year,
+    avatarDataUrl,
     totalCommits: collection.totalCommitContributions,
     topLanguages: computeLanguages(commitsByRepo, languageByRepo),
     approximate: false,
@@ -267,7 +301,7 @@ async function fetchViaSearch(
     onProgress?.({ message, fraction });
 
   report("Looking up user…", 0);
-  const user = await request<{ login: string }>(
+  const user = await request<{ login: string; avatar_url: string }>(
     `/users/${encodeURIComponent(username)}`,
     opts,
   );
@@ -403,10 +437,13 @@ async function fetchViaSearch(
     topRepos.map((repo) => [repo, commitsByRepo.get(repo) ?? 0]),
   );
 
+  const avatarDataUrl = await loadAvatar(user.avatar_url, signal);
+
   report("Done", 1);
   return {
     username: user.login,
     year,
+    avatarDataUrl,
     totalCommits,
     topLanguages: computeLanguages(topCommits, languageByRepo),
     approximate,

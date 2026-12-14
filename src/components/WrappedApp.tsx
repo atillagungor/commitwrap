@@ -26,9 +26,9 @@ export function WrappedApp() {
   // Cancel any in-flight request when the component unmounts.
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const name = username.trim().replace(/^@/, "");
+  /** Validates the input, fetches the stats and updates the page URL. */
+  async function generate(rawName: string, forYear: number, withToken: string) {
+    const name = rawName.trim().replace(/^@/, "");
     if (!USERNAME_PATTERN.test(name)) {
       setError("Enter a valid GitHub username.");
       return;
@@ -43,13 +43,18 @@ export function WrappedApp() {
 
     try {
       const result = await fetchWrappedStats(name, {
-        year,
-        token: token.trim() || undefined,
+        year: forYear,
+        token: withToken.trim() || undefined,
         signal: controller.signal,
         onProgress: setProgress,
       });
       setStats(result);
       setIsSample(false);
+      // Keep the address bar shareable: reloading or copying it re-wraps this user.
+      const url = new URL(window.location.href);
+      url.searchParams.set("u", result.username);
+      url.searchParams.set("y", String(result.year));
+      window.history.replaceState(null, "", url);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       setError(
@@ -61,6 +66,27 @@ export function WrappedApp() {
       if (abortRef.current === controller) setLoading(false);
     }
   }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    void generate(username, year, token);
+  }
+
+  // A shared link (?u=name&y=2026) wraps that user as soon as the page opens.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const name = params.get("u");
+    if (!name) return;
+    const requested = Number(params.get("y"));
+    const linkYear = YEARS.includes(requested) ? requested : CURRENT_YEAR;
+    // Deferred so state updates happen outside the effect body.
+    const timer = setTimeout(() => {
+      setUsername(name);
+      setYear(linkYear);
+      void generate(name, linkYear, "");
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   return (
     <div className="flex flex-col items-center gap-6">
@@ -161,7 +187,11 @@ export function WrappedApp() {
             Sample data
           </span>
         )}
-        <WrappedPreview key={`${stats.username}-${stats.year}`} stats={stats} />
+        <WrappedPreview
+          key={`${stats.username}-${stats.year}`}
+          stats={stats}
+          shareable={!isSample}
+        />
         {stats.approximate && !isSample && (
           <p className="max-w-xs text-center text-xs text-zinc-500">
             You have a lot of commits. Total is exact; weekday, streak and

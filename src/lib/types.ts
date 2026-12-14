@@ -9,6 +9,11 @@ export interface LanguageStat {
 export interface WrappedStats {
   username: string;
   year: number;
+  /**
+   * Profile picture embedded as a data URL, so it can be rasterised into the
+   * exported PNG without cross-origin restrictions. Absent if it failed to load.
+   */
+  avatarDataUrl?: string;
   totalCommits: number;
   /** Top languages, sorted by share in descending order. */
   topLanguages: LanguageStat[];

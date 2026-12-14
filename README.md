@@ -1,10 +1,18 @@
 # commitwrap
 
+![commitwrap card](public/og.png)
+
+**Live:** <https://atillagungor.github.io/commitwrap/>
+
 Your GitHub year in review. Enter a GitHub username and get your commit count, top languages, most active day and longest streak — as a shareable card you can download as a PNG.
 
 Everything runs in the browser against GitHub's public API. No backend, no database, no tracking.
 
 > **Status:** early development. The card and the GitHub integration work; heatmap and themes are next.
+
+## Sharing
+
+Every card can be downloaded as a PNG, shared on X or LinkedIn, or shared as a link. A link like `?u=<username>&y=<year>` opens the site and wraps that user straight away. On phones the native share sheet is offered as well.
 
 ## How it works
 
