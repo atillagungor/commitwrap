@@ -40,7 +40,8 @@ interface FlipCardProps {
  * and stays sharp.
  */
 export function FlipCard({ stats, onFaceChange }: FlipCardProps) {
-  const scale = useFitScale(CARD_WIDTH, CARD_HEIGHT);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const scale = useFitScale(stageRef, CARD_WIDTH, CARD_HEIGHT);
   /** Resting rotation in degrees; always a multiple of 180. */
   const [angle, setAngle] = useState(0);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -111,55 +112,65 @@ export function FlipCard({ stats, onFaceChange }: FlipCardProps) {
     : 0;
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={showsBack(angle) ? "Show front of card" : "Show back of card"}
-      onKeyDown={handleKeyDown}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerCancel}
-      className={`animate-card-in rounded-3xl outline-offset-8 select-none focus-visible:outline-2 focus-visible:outline-fuchsia-400 ${
-        drag ? "cursor-grabbing" : "cursor-grab"
-      }`}
-      style={{
-        width: CARD_WIDTH * scale,
-        height: CARD_HEIGHT * scale,
-        perspective: 1400 * scale,
-        // Keep vertical page scrolling on touch screens; horizontal drags spin.
-        touchAction: "pan-y",
-      }}
-    >
-      <div style={{ zoom: scale }}>
-        <div
-          className="relative shadow-2xl shadow-fuchsia-950/50"
-          style={{
-            width: CARD_WIDTH,
-            height: CARD_HEIGHT,
-            transformStyle: "preserve-3d",
-            transform: `rotateX(${rotateX}deg) rotateY(${rotateY}deg)`,
-            transition: drag
-              ? "none"
-              : "transform 700ms cubic-bezier(0.34, 1.3, 0.64, 1)",
-          }}
-        >
+    // The stage fills the space the page leaves for the card. The card is
+    // positioned absolutely so its size never feeds back into the stage's.
+    <div ref={stageRef} className="relative min-h-60 w-full min-w-0 flex-1">
+      <div className="absolute inset-0 flex items-center justify-center">
+        {scale !== null && (
           <div
-            className="absolute inset-0"
-            style={{ backfaceVisibility: "hidden" }}
-          >
-            <CardFront stats={stats} animate />
-          </div>
-          <div
-            className="absolute inset-0"
+            role="button"
+            tabIndex={0}
+            aria-label={
+              showsBack(angle) ? "Show front of card" : "Show back of card"
+            }
+            onKeyDown={handleKeyDown}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerCancel}
+            className={`animate-card-in rounded-3xl outline-offset-8 select-none focus-visible:outline-2 focus-visible:outline-fuchsia-400 ${
+              drag ? "cursor-grabbing" : "cursor-grab"
+            }`}
             style={{
-              backfaceVisibility: "hidden",
-              transform: "rotateY(180deg)",
+              width: CARD_WIDTH * scale,
+              height: CARD_HEIGHT * scale,
+              perspective: 1400 * scale,
+              // Keep vertical page scrolling on touch screens; horizontal drags spin.
+              touchAction: "pan-y",
             }}
           >
-            <CardBack stats={stats} />
+            <div style={{ zoom: scale }}>
+              <div
+                className="relative shadow-2xl shadow-fuchsia-950/50"
+                style={{
+                  width: CARD_WIDTH,
+                  height: CARD_HEIGHT,
+                  transformStyle: "preserve-3d",
+                  transform: `rotateX(${rotateX}deg) rotateY(${rotateY}deg)`,
+                  transition: drag
+                    ? "none"
+                    : "transform 700ms cubic-bezier(0.34, 1.3, 0.64, 1)",
+                }}
+              >
+                <div
+                  className="absolute inset-0"
+                  style={{ backfaceVisibility: "hidden" }}
+                >
+                  <CardFront stats={stats} animate />
+                </div>
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    backfaceVisibility: "hidden",
+                    transform: "rotateY(180deg)",
+                  }}
+                >
+                  <CardBack stats={stats} />
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

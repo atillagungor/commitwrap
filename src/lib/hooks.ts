@@ -1,32 +1,37 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-
-function subscribeToResize(callback: () => void) {
-  window.addEventListener("resize", callback);
-  return () => window.removeEventListener("resize", callback);
-}
+import { useEffect, useState, type RefObject } from "react";
 
 /**
- * Returns the largest scale (capped at `maxScale`) at which a box of the given
- * design size still fits the viewport, leaving `reservedHeight` px for the UI
- * around it.
+ * Measures `ref`'s box and returns the largest scale (capped at `maxScale`)
+ * at which a box of the given design size fits inside it. Returns `null`
+ * until the first measurement, so callers can avoid a wrongly sized flash.
  */
 export function useFitScale(
+  ref: RefObject<HTMLElement | null>,
   width: number,
   height: number,
-  { maxScale = 1.6, padding = 32, reservedHeight = 330 } = {},
-): number {
-  return useSyncExternalStore(
-    subscribeToResize,
-    () =>
-      Math.min(
-        maxScale,
-        (window.innerWidth - padding) / width,
-        (window.innerHeight - reservedHeight) / height,
-      ),
-    () => 1,
-  );
+  { maxScale = 1.6, padding = 8 } = {},
+): number | null {
+  const [scale, setScale] = useState<number | null>(null);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width: w, height: h } = entry.contentRect;
+      setScale(
+        Math.max(
+          0.3,
+          Math.min(maxScale, (w - padding) / width, (h - padding) / height),
+        ),
+      );
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, width, height, maxScale, padding]);
+
+  return scale;
 }
 
 /**

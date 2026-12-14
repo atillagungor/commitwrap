@@ -88,11 +88,20 @@ export function WrappedApp() {
     return () => clearTimeout(timer);
   }, []);
 
+  const footnote = isSample
+    ? "Drag to spin the card, tap to flip it."
+    : `Drag to spin, tap to flip. ${
+        token.trim()
+          ? "Streak and busiest day use your contribution calendar."
+          : "Counts public commits on default branches, days in UTC."
+      }${stats.approximate ? " Weekday, streak and languages are sampled." : ""}`;
+  const pill = loading ? progress?.message : isSample ? "Sample data" : null;
+
   return (
-    <div className="flex flex-col items-center gap-6">
+    <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-3">
       <form
         onSubmit={handleSubmit}
-        className="flex w-full max-w-md flex-col gap-3"
+        className="flex w-full max-w-md flex-col gap-2"
       >
         <div className="flex gap-2">
           <input
@@ -104,14 +113,14 @@ export function WrappedApp() {
             autoCapitalize="none"
             spellCheck={false}
             disabled={loading}
-            className="min-w-0 flex-1 rounded-full border border-zinc-300 bg-transparent px-4 py-2.5 text-sm outline-none focus:border-fuchsia-500 disabled:opacity-60 dark:border-zinc-700"
+            className="min-w-0 flex-1 rounded-full border border-zinc-300 bg-transparent px-4 py-2 text-sm outline-none focus:border-fuchsia-500 disabled:opacity-60 dark:border-zinc-700"
           />
           <select
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
             aria-label="Year"
             disabled={loading}
-            className="rounded-full border border-zinc-300 bg-transparent px-3 py-2.5 text-sm outline-none focus:border-fuchsia-500 disabled:opacity-60 dark:border-zinc-700"
+            className="rounded-full border border-zinc-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-fuchsia-500 disabled:opacity-60 dark:border-zinc-700"
           >
             {YEARS.map((y) => (
               <option key={y} value={y} className="text-black">
@@ -122,15 +131,15 @@ export function WrappedApp() {
           <button
             type="submit"
             disabled={loading || !username.trim()}
-            className="rounded-full bg-foreground px-5 py-2.5 text-sm font-semibold text-background transition hover:opacity-80 disabled:opacity-40"
+            className="rounded-full bg-foreground px-5 py-2 text-sm font-semibold text-background transition hover:opacity-80 disabled:opacity-40"
           >
             Wrap
           </button>
         </div>
 
-        <details className="text-xs text-zinc-500" open>
-          <summary className="cursor-pointer select-none">
-            Faster and more complete with a GitHub token
+        <details className="text-xs text-zinc-500">
+          <summary className="cursor-pointer text-center select-none">
+            Add a GitHub token for private commits and faster loading
           </summary>
           <p className="mt-2">
             Without a token only public commits are counted, and a year can take
@@ -145,10 +154,8 @@ export function WrappedApp() {
             >
               Create a token
             </a>{" "}
-            with only the <code>read:user</code> scope and a short expiry.
-          </p>
-          <p className="mt-1">
-            It stays in this page&apos;s memory, is only sent to api.github.com,
+            with only the <code>read:user</code> scope and a short expiry. It
+            stays in this page&apos;s memory, is only sent to api.github.com,
             and is gone when you close the tab.
           </p>
           <input
@@ -163,17 +170,23 @@ export function WrappedApp() {
           />
         </details>
 
-        {loading && progress && (
-          <div role="status" className="text-center text-sm text-zinc-500">
-            <div className="h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-fuchsia-500 to-cyan-400 transition-[width] duration-500"
-                style={{ width: `${Math.max(4, progress.fraction * 100)}%` }}
-              />
-            </div>
-            <p className="mt-2">{progress.message}</p>
-          </div>
-        )}
+        {/* Always rendered so showing progress never shifts the layout. */}
+        <div
+          role="progressbar"
+          aria-hidden={!loading}
+          className={`h-1 overflow-hidden rounded-full transition-colors ${
+            loading ? "bg-zinc-200 dark:bg-zinc-800" : "bg-transparent"
+          }`}
+        >
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-fuchsia-500 to-cyan-400 transition-[width] duration-500"
+            style={{
+              width: loading
+                ? `${Math.max(4, (progress?.fraction ?? 0) * 100)}%`
+                : 0,
+            }}
+          />
+        </div>
         {error && (
           <p role="alert" className="text-center text-sm text-red-500">
             {error}
@@ -181,30 +194,18 @@ export function WrappedApp() {
         )}
       </form>
 
-      <div className="flex flex-col items-center gap-2">
-        {isSample && (
-          <span className="rounded-full bg-zinc-200 px-3 py-1 text-[11px] font-medium tracking-wide text-zinc-600 uppercase dark:bg-zinc-800 dark:text-zinc-400">
-            Sample data
+      <div className="relative flex min-h-0 w-full flex-1 flex-col">
+        {pill && (
+          <span className="absolute top-0 left-1/2 z-10 -translate-x-1/2 rounded-full bg-zinc-200 px-3 py-1 text-[11px] font-medium tracking-wide whitespace-nowrap text-zinc-600 uppercase dark:bg-zinc-800 dark:text-zinc-400">
+            {pill}
           </span>
         )}
         <WrappedPreview
           key={`${stats.username}-${stats.year}`}
           stats={stats}
           shareable={!isSample}
+          hint={footnote}
         />
-        {stats.approximate && !isSample && (
-          <p className="max-w-xs text-center text-xs text-zinc-500">
-            You have a lot of commits. Total is exact; weekday, streak and
-            languages are based on a sample.
-          </p>
-        )}
-        {!isSample && (
-          <p className="max-w-xs text-center text-xs text-zinc-500">
-            {token.trim()
-              ? "Streak and busiest day use your GitHub contribution calendar."
-              : "Counts public commits on default branches only. Days are in UTC."}
-          </p>
-        )}
       </div>
     </div>
   );

@@ -8,7 +8,7 @@ import { FlipCard } from "./FlipCard";
 import { CardBack, CardFront, CARD_HEIGHT, CARD_WIDTH } from "./WrappedCard";
 
 const secondaryButton =
-  "rounded-full border border-zinc-300 px-4 py-2 text-xs font-semibold transition hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
+  "rounded-full border border-zinc-300 px-3.5 py-1.5 text-xs font-semibold transition hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
 
 /** Writes text to the clipboard; returns whether it worked. */
 async function copyText(text: string): Promise<boolean> {
@@ -24,12 +24,15 @@ interface WrappedPreviewProps {
   stats: WrappedStats;
   /** Show sharing actions. Off for the sample card. */
   shareable?: boolean;
+  /** Small print under the buttons, shown while there is no notice. */
+  hint?: string;
 }
 
 /** Interactive card with PNG export and sharing actions. */
 export function WrappedPreview({
   stats,
   shareable = false,
+  hint,
 }: WrappedPreviewProps) {
   const exportRef = useRef<HTMLDivElement>(null);
   const [flipped, setFlipped] = useState(false);
@@ -114,64 +117,66 @@ export function WrappedPreview({
   const xUrl = `https://x.com/intent/post?text=${encodeURIComponent(caption)}&url=${encodeURIComponent(link)}`;
 
   return (
-    <div className="flex flex-col items-center gap-5">
+    <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-2">
       <FlipCard stats={stats} onFaceChange={setFlipped} />
-      <p className="text-xs text-zinc-500">
-        Press, hold and drag to spin the card. Tap to flip it.
-      </p>
 
       <div className="flex flex-wrap items-center justify-center gap-2">
         <button
           type="button"
           onClick={handleDownload}
           disabled={busy}
-          className="rounded-full bg-foreground px-6 py-2.5 text-sm font-semibold text-background transition hover:opacity-80 disabled:opacity-50"
+          className="rounded-full bg-foreground px-5 py-2 text-sm font-semibold text-background transition hover:opacity-80 disabled:opacity-50"
         >
           {busy ? "Working…" : "Download PNG"}
         </button>
-        {shareable && canShareFiles && (
-          <button
-            type="button"
-            onClick={handleNativeShare}
-            disabled={busy}
-            className={secondaryButton}
-          >
-            Share image
-          </button>
+        {shareable && (
+          <>
+            {canShareFiles && (
+              <button
+                type="button"
+                onClick={handleNativeShare}
+                disabled={busy}
+                className={secondaryButton}
+              >
+                Share image
+              </button>
+            )}
+            <a
+              href={xUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={secondaryButton}
+            >
+              Share on X
+            </a>
+            <button
+              type="button"
+              onClick={handleLinkedIn}
+              className={secondaryButton}
+            >
+              Share on LinkedIn
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className={secondaryButton}
+            >
+              Copy link
+            </button>
+          </>
         )}
       </div>
 
-      {shareable && (
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <a
-            href={xUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={secondaryButton}
-          >
-            Share on X
-          </a>
-          <button
-            type="button"
-            onClick={handleLinkedIn}
-            className={secondaryButton}
-          >
-            Share on LinkedIn
-          </button>
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className={secondaryButton}
-          >
-            Copy link
-          </button>
-        </div>
-      )}
-
-      <p role="status" className="min-h-4 text-xs text-zinc-500">
-        {notice}
+      <p
+        role="status"
+        className="min-h-4 max-w-md text-center text-[11px] leading-4 text-zinc-500"
+      >
+        {error ? (
+          <span className="text-red-500">{error}</span>
+        ) : (
+          (notice ?? hint)
+        )}
       </p>
-      {error && <p className="text-sm text-red-500">{error}</p>}
 
       {/* Off-screen, untransformed copy used only for the PNG export. */}
       <div
