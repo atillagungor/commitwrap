@@ -1,32 +1,48 @@
+<div align="center">
+
 # commitwrap
+
+**Your GitHub year in review, as a shareable 3D card.**
+
+[**Try it live →**](https://atillagungor.github.io/commitwrap/)
 
 ![commitwrap card](public/og.png)
 
-**Live:** <https://atillagungor.github.io/commitwrap/>
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Next.js](https://img.shields.io/badge/Next.js-App%20Router-black)](https://nextjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](https://www.typescriptlang.org/)
 
-Your GitHub year in review. Enter a GitHub username and get your commit count, top languages, most active day and longest streak — as a shareable card you can download as a PNG.
+</div>
 
-Everything runs in the browser against GitHub's public API. No backend, no database, no tracking.
+Enter a GitHub username and get your commit count, top languages, busiest day and longest streak. Drag the card to spin it in 3D, tap to flip it (the back shows your language breakdown), and download it as a PNG.
 
-> **Status:** early development. The card and the GitHub integration work; heatmap and themes are next.
+## Privacy
 
-## Sharing
+There is no backend and no database. Everything runs in your browser and talks straight to the GitHub API. Nothing is sent to a server of mine, and there is no tracking.
 
-Every card can be downloaded as a PNG, shared on X or LinkedIn, or shared as a link. A link like `?u=<username>&y=<year>` opens the site and wraps that user straight away. On phones the native share sheet is offered as well.
+A token is **optional**. If you add one, it stays in the page's memory, is only sent to `api.github.com`, and is gone when you close the tab. The code is open, so you can check that yourself.
+
+## Features
+
+Drag-to-spin, tap-to-flip 3D card that fits any screen without scrolling. GitHub avatar on the card and in the PNG, with the site address printed at the bottom. Share as PNG, on X, on LinkedIn (caption is copied for you), as a link, or through the native share sheet on phones.
+
+A link like `?u=<username>&y=<year>` opens the site and wraps that user straight away:
+
+```
+https://atillagungor.github.io/commitwrap/?u=octocat&y=2026
+```
 
 ## How it works
 
-Stats are built from GitHub's public REST API, called straight from your browser:
+Stats are built from GitHub's API, called straight from your browser.
 
-- **Without a token** it uses the public commit search API: only public commits on default branches are counted, and requests are rate limited (10 a minute), so a busy year can take a minute or two. Totals are exact; weekday, streak and language stats use up to 1,000 commits per month.
-- **With a token** (a classic token with only the `read:user` scope) it uses one GraphQL request, which is fast and can include private contributions if you enabled "Include private contributions on my profile". Streak and busiest day then come from GitHub's contribution calendar. The token stays in memory and is only sent to `api.github.com`.
+**Without a token** it uses the public commit search API. Only public commits on default branches are counted, and requests are rate limited (10 a minute), so a busy year can take a minute or two. Totals are exact; weekday, streak and language stats use up to 1,000 commits per month.
+
+**With a token** (a classic token with only the `read:user` scope) it uses one GraphQL request, which is fast and can include private contributions if you enabled "Include private contributions on my profile". Streak and busiest day then come from GitHub's contribution calendar. Days are in UTC.
 
 ## Tech stack
 
-- [Next.js](https://nextjs.org/) (App Router) with static export
-- TypeScript
-- Tailwind CSS
-- Deployed to GitHub Pages via GitHub Actions
+[Next.js](https://nextjs.org/) (App Router) with static export, TypeScript, Tailwind CSS, deployed to GitHub Pages via GitHub Actions.
 
 ## Getting started
 
@@ -39,8 +55,6 @@ npm run dev
 
 Open <http://localhost:3000>.
 
-## Scripts
-
 | Script                 | Description                       |
 | ---------------------- | --------------------------------- |
 | `npm run dev`          | Start the dev server              |
@@ -52,9 +66,13 @@ Open <http://localhost:3000>.
 
 ## Deployment
 
-Pushes to `main` trigger `.github/workflows/deploy.yml`, which lints, builds and publishes `out/` to GitHub Pages. In the repository settings, set **Pages → Source** to **GitHub Actions**.
+Pushes to `main` trigger `.github/workflows/deploy.yml`, which lints, builds and publishes `out/` to GitHub Pages. In the repository settings, set **Pages → Source** to **GitHub Actions**. The workflow sets `NEXT_PUBLIC_BASE_PATH` to `/<repo-name>` so assets resolve correctly on project pages.
 
-The workflow sets `NEXT_PUBLIC_BASE_PATH` to `/<repo-name>` so assets resolve correctly on project pages.
+## Roadmap
+
+Contribution heatmap, themes, and personality labels (night owl and friends).
+
+If you like it, a ⭐ on the repo helps a lot.
 
 ## License
 

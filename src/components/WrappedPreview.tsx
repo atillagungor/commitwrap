@@ -2,7 +2,7 @@
 
 import { toPng } from "html-to-image";
 import { useRef, useState } from "react";
-import { shareCaption, wrappedLink } from "@/lib/site";
+import { REPO_URL, shareCaption, wrappedLink } from "@/lib/site";
 import type { WrappedStats } from "@/lib/types";
 import { FlipCard } from "./FlipCard";
 import { CardBack, CardFront, CARD_HEIGHT, CARD_WIDTH } from "./WrappedCard";
@@ -163,6 +163,14 @@ export function WrappedPreview({
             >
               Copy link
             </button>
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={secondaryButton}
+            >
+              ⭐ Star on GitHub
+            </a>
           </>
         )}
       </div>

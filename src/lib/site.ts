@@ -6,6 +6,9 @@ export const SITE_URL = (
   "https://atillagungor.github.io/commitwrap"
 ).replace(/\/$/, "");
 
+/** Source repository, linked from the star button. */
+export const REPO_URL = "https://github.com/atillagungor/commitwrap";
+
 /** Site address without the scheme, short enough to print on the card. */
 export const SITE_LABEL = SITE_URL.replace(/^https?:\/\//, "");
 
